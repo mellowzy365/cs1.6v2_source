@@ -52,7 +52,7 @@ enum
 	E_ALIVE_I_T, E_ALIVE_I_CT,
 	E_AV_T, E_AV_T_END = E_AV_T + AV_MAX - 1,
 	E_AV_CT, E_AV_CT_END = E_AV_CT + AV_MAX - 1,
-	E_MVP_BG, E_MVP_AV, E_MVP_TAG, E_MVP_TAGT, E_MVP_NAME,     /* kotak MVP di bawah round won/lost */
+	E_HIT, E_MVP_BG, E_MVP_AV, E_MVP_TAG, E_MVP_TAGT, E_MVP_NAME,     /* kotak MVP di bawah round won/lost */
 	E_COUNT
 };
 
@@ -65,7 +65,7 @@ enum
 	I_PLANTED, I_PICKED, I_DROPPED, I_WON, I_LOST, I_BOMB_S, I_LINE, I_AV_T, I_AV_CT, I_ALIVE, I_BOX36, I_BOX34,
 	I_KILL1, I_KILL2, I_KILL3, I_KILL4, I_KILL5, I_MAG, I_SL_C4, I_SL_FLASH, I_SL_SMOKE, I_SL_HE,
 	I_DP_BG, I_DP_AV_T, I_DP_AV_CT, I_DP_BAR,
-	I_MVP_BG_T, I_MVP_BG_CT, I_MVP_AV_T, I_MVP_AV_CT, I_MVP_TAG,
+	I_HIT, I_MVP_BG_T, I_MVP_BG_CT, I_MVP_AV_T, I_MVP_AV_CT, I_MVP_TAG,
 	I_COUNT
 };
 
@@ -105,6 +105,7 @@ new const IMAGES[I_COUNT][] =
 	"gfx/cs2_hud720/dp_av_t.png",
 	"gfx/cs2_hud720/dp_av_ct.png",
 	"gfx/cs2_hud720/dp_bar.png",
+	"gfx/cs2_hud720/takedamage.png",
 	"gfx/cs2_hud720/mvp_bg_t.png",
 	"gfx/cs2_hud720/mvp_bg_ct.png",
 	"gfx/cs2_hud720/mvp_av_t.png",
@@ -178,6 +179,10 @@ new g_cvDeath;
 new g_mvpTeam, g_mvpSerial;
 new g_mvpName[32];
 new Float:g_mvpEnd;
+
+/* ring merah saat terkena damage apapun */
+new Float:g_hitEnd[33];
+#define HIT_TIME 0.8
 
 /* layar digelapkan saat freeze time selama sisa waktunya masih di atas batas detik */
 new g_cvDim, g_cvDimAlpha, g_cvDimSec;
@@ -312,6 +317,7 @@ player_clear(id)
 	remove_task(TASK_READY + id);
 	g_ready[id] = false;
 	g_dimmed[id] = false;
+	g_hitEnd[id] = 0.0;
 	g_kills[id] = 0;
 	g_roundNote[id] = 0;
 	g_bombNote[id] = 0;
@@ -438,6 +444,7 @@ public ev_resethud(id)
 	arrayset(g_dmg[id], 0, 33);
 	arrayset(g_hits[id], 0, 33);
 	g_dpEnd[id] = 0.0;
+	g_hitEnd[id] = 0.0;
 	g_dimmed[id] = false;     /* ResetHUD menghapus efek layar, kirim ulang kalau perlu */
 
 	redraw(id);
@@ -496,6 +503,10 @@ public ev_new_round()
 /* damage yang diterima tiap pemain dari tiap penyerang, untuk panel "killed you" */
 public ev_damage(id)
 {
+	/* damage apapun (musuh, teman, jatuh, dll) memunculkan ring di tengah layar */
+	if (is_user_alive(id))
+		g_hitEnd[id] = get_gametime() + HIT_TIME;
+
 	new attacker = get_user_attacker(id);
 
 	if (attacker < 1 || attacker > g_maxplayers || attacker == id)
@@ -513,6 +524,10 @@ public ev_death()
 	new weapon[24];
 
 	read_data(4, weapon, charsmax(weapon));
+
+	/* mati: ring langsung dihapus (juga saat bunuh diri / kena world) */
+	if (victim >= 1 && victim <= g_maxplayers)
+		g_hitEnd[victim] = 0.0;
 
 	if (victim < 1 || victim > g_maxplayers || killer < 1 || killer > g_maxplayers || killer == victim)
 		return;
@@ -713,6 +728,7 @@ public task_tick()
 		update_weapons(id);
 		update_death(id);
 		update_mvp(id);
+		update_hit(id);
 	}
 }
 
@@ -1086,6 +1102,15 @@ update_death(id)
 	}
 	else
 		image_off(id, E_DP_W);
+}
+
+/* ring damage di tengah layar, hilang sendiri setelah HIT_TIME detik atau saat mati */
+update_hit(id)
+{
+	if (g_hitEnd[id] > get_gametime() && is_user_alive(id))
+		image(id, E_HIT, 1, IMAGES[I_HIT], 0, top_x(0), top_y(432), 300, 300, 0xFFFFFF, 230);
+	else
+		image_off(id, E_HIT);
 }
 
 /* kotak MVP di bawah round won/lost: avatar, tag MVP, nama. Warna mengikuti tim si MVP */
